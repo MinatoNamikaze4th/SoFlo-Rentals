@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Property — SoFlo Rentals</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-left">
+    <a href="index.html" class="logo">SoFlo <span>Rentals</span></a>
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="properties.html">Properties</a>
+      <a href="chat.html">Chat</a>
+    </nav>
+  </div>
+  <div class="nav-right">
+    <div id="status">connecting to backend…</div>
+  </div>
+</header>
+
+<main>
+  <a href="properties.html" class="back-link">← All properties</a>
+
+  <div id="detail-root">
+    <p class="section-sub">Loading property…</p>
+  </div>
+</main>
+
+<footer>SoFlo Rentals — data refreshes daily at 9:00 AM. Recommendations are model-generated, not financial advice.</footer>
+
+<button id="to-top" class="to-top" title="Back to top">↑</button>
+
+<script src="assets/app.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const propId = params.get('id');
+const root = document.getElementById('detail-root');
+
+function fail(msg){
+  root.innerHTML = `<p style="color:var(--coral)">${msg}</p>`;
+}
+
+async function load(){
+  if (!propId) return fail('No property specified.');
+
+  let prop, recs;
+  try {
+    [prop, recs] = await Promise.all([
+      getJSON(`/api/properties/${propId}`),
+      getJSON('/api/recommend'),
+    ]);
+  } catch (e) {
+    return fail(`Could not load this property — is the backend running? (${e.message})`);
+  }
+
+  document.title = `${prop.name} — SoFlo Rentals`;
+  const rec = recs.find(r => r.id === propId);
+  const current = prop.history[prop.history.length - 1].price;
+  const yearAgo = prop.history[0].price;
+  const pct = ((current - yearAgo) / yearAgo * 100).toFixed(1);
+  const up = pct >= 0;
+
+  const photoHtml = prop.image
+    ? `<img class="detail-photo reveal" src="${prop.image}" alt="${prop.name}">`
+    : `<div class="detail-photo missing reveal">No photo available</div>`;
+
+  const websiteBtn = prop.website
+    ? `<a class="btn btn-primary" href="${prop.website}" target="_blank" rel="noopener">Visit official website ↗</a>`
+    : '';
+
+  root.innerHTML = `
+    ${photoHtml}
+    <div class="detail-head reveal">
+      <div>
+        <h1>${prop.name}</h1>
+        <div class="city">${prop.city} · ${prop.beds}bd/${prop.baths}ba · ${prop.sqft} sqft</div>
+        <div class="price">${fmt(current)}<span style="font-size:14px;color:var(--muted)">/mo</span>
+          <span class="badge ${up ? 'up' : 'down'}" style="margin-left:10px">${up ? '+' : ''}${pct}% past year</span>
+        </div>
+      </div>
+      <div class="detail-actions">${websiteBtn}</div>
+    </div>
+
+    ${rec ? `
+    <div class="metric-grid reveal">
+      <div class="metric"><div class="num">#${rec.rank}</div><div class="lbl">Overall rank</div></div>
+      <div class="metric"><div class="num">${rec.score}</div><div class="lbl">Score</div></div>
+      <div class="metric"><div class="num">$${rec.price_per_sqft.toFixed(2)}</div><div class="lbl">Price / sqft</div></div>
+      <div class="metric"><div class="num">${rec.forecast_pct_30d >= 0 ? '+' : ''}${rec.forecast_pct_30d}%</div><div class="lbl">30-day forecast</div></div>
+      <div class="metric"><div class="num">${rec.avg_availability_30d.toFixed(1)}</div><div class="lbl">Avg. units available</div></div>
+    </div>` : ''}
+
+    <section class="reveal">
+      <h2>Price history &amp; 30-day forecast</h2>
+      <div class="detail-chart"><canvas id="detail-chart"></canvas></div>
+      <div class="chart-legend">
+        <span><i class="dot-solid"></i> Actual (1yr)</span>
+        <span><i class="dot-dashed"></i> Forecast (30d)</span>
+      </div>
+    </section>
+
+    ${prop.transit ? `
+    <section class="reveal">
+      <h2>Getting around</h2>
+      <div class="detail-transit">🚌 ${prop.transit}</div>
+    </section>` : ''}
+
+    <section class="reveal">
+      <h2>Ask about ${prop.name}</h2>
+      <p class="section-sub">Answers are grounded in the live recommendation table.</p>
+      <div class="chat-panel compact">
+        <div class="chat-messages" id="chat-body"></div>
+        <div class="chip-row" id="chip-row"></div>
+        <div class="chat-input-row">
+          <input id="chat-input" type="text" placeholder="Ask a question about ${prop.name}…" autocomplete="off" />
+          <button id="chat-send">Send</button>
+        </div>
+      </div>
+    </section>
+  `;
+  initReveal();
+
+  const labels = [...prop.history.map(h => h.date), ...prop.predictions.map(p => p.date)];
+  const actual = [...prop.history.map(h => h.price), ...prop.predictions.map(() => null)];
+  const forecast = [
+    ...prop.history.map((h, i) => i === prop.history.length - 1 ? h.price : null),
+    ...prop.predictions.map(p => p.predicted_price),
+  ];
+  new Chart(document.getElementById('detail-chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { data: actual, borderColor: '#d9a441', borderWidth: 2, pointRadius: 0, tension: 0.3, fill: false },
+        { data: forecast, borderColor: '#2bd4b8', borderWidth: 2, borderDash: [5, 4], pointRadius: 0, tension: 0.3, fill: false },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+      scales: { x: { display: false }, y: { grid: { color: '#262e44' }, ticks: { color: '#7a86a8' } } },
+    },
+  });
+
+  initChat(prop);
+}
+
+function initChat(prop){
+  const chatBody = document.getElementById('chat-body');
+  const chatInput = document.getElementById('chat-input');
+  const chatSend = document.getElementById('chat-send');
+  const chipRow = document.getElementById('chip-row');
+
+  function addMsg(text, cls){
+    const div = document.createElement('div');
+    div.className = 'msg ' + cls;
+    div.innerHTML = cls === 'bot' ? formatBotText(text) : escapeHtml(text);
+    chatBody.appendChild(div);
+    chatBody.scrollTop = chatBody.scrollHeight;
+    return div;
+  }
+  function addTyping(){
+    const div = document.createElement('div');
+    div.className = 'msg typing';
+    div.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+    chatBody.appendChild(div);
+    chatBody.scrollTop = chatBody.scrollHeight;
+    return div;
+  }
+  async function sendChat(prefill){
+    const msg = (prefill !== undefined ? prefill : chatInput.value).trim();
+    if(!msg) return;
+    addMsg(msg, 'user');
+    chatInput.value = '';
+    chatSend.disabled = true;
+    const typing = addTyping();
+    try {
+      const res = await fetch(`${API_BASE}/api/chat`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ message: msg })
+      });
+      const data = await res.json();
+      typing.remove();
+      if(!res.ok) throw new Error(data.detail || 'request failed');
+      addMsg(data.reply, 'bot');
+    } catch(e) {
+      typing.remove();
+      addMsg('Error: ' + e.message, 'err');
+    } finally {
+      chatSend.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  chatSend.addEventListener('click', () => sendChat());
+  chatInput.addEventListener('keydown', e => { if(e.key === 'Enter') sendChat(); });
+
+  const chips = [
+    `What's the 30-day forecast for ${prop.name}?`,
+    `Is ${prop.name} a good deal?`,
+    `How does ${prop.name} compare to similar units?`,
+    `What bus routes are near ${prop.name}?`,
+  ];
+  chipRow.innerHTML = chips.map(c => `<button class="chip">${c}</button>`).join('');
+  chipRow.querySelectorAll('.chip').forEach(chip => {
+    chip.addEventListener('click', () => sendChat(chip.textContent));
+  });
+
+  addMsg(`Ask me anything about ${prop.name} — pricing, forecast, transit, or how it compares to other listings.`, 'bot');
+}
+
+load();
+</script>
+
+</body>
+</html>

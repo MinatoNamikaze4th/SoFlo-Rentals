@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Properties — SoFlo Rentals</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-left">
+    <a href="index.html" class="logo">SoFlo <span>Rentals</span></a>
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="properties.html">Properties</a>
+      <a href="chat.html">Chat</a>
+    </nav>
+  </div>
+  <div class="nav-right">
+    <div id="status">connecting to backend…</div>
+  </div>
+</header>
+
+<main class="wide">
+  <section>
+    <h2>Properties &amp; 1-year price history</h2>
+    <p class="section-sub">Every tracked listing near Delray Beach, refreshed daily at 9:00 AM.</p>
+    <div class="grid" id="property-grid"></div>
+  </section>
+
+  <section>
+    <h2>Recommendations</h2>
+    <p class="section-sub">Ranked by price-per-sqft, forecast direction, and availability.</p>
+    <div id="rec-list"></div>
+  </section>
+</main>
+
+<footer>SoFlo Rentals — data refreshes daily at 9:00 AM. Recommendations are model-generated, not financial advice.</footer>
+
+<a href="chat.html" class="fab" title="Ask the AI">💬</a>
+<button id="to-top" class="to-top" title="Back to top">↑</button>
+
+<script src="assets/app.js"></script>
+<script>
+const grid = document.getElementById('property-grid');
+const recList = document.getElementById('rec-list');
+
+async function loadProperties(){
+  const properties = await getJSON('/api/properties');
+  grid.innerHTML = '';
+  properties.forEach(p => {
+    const history = p.history;
+    const current = history[history.length - 1].price;
+    const yearAgo = history[0].price;
+    const pct = ((current - yearAgo) / yearAgo * 100).toFixed(1);
+    const up = pct >= 0;
+
+    const photoHtml = p.image
+      ? `<img class="photo" src="${p.image}" alt="${p.name}" loading="lazy">`
+      : `<div class="photo missing">No photo available</div>`;
+
+    const card = document.createElement('div');
+    card.className = 'card reveal';
+    card.innerHTML = `
+      <a href="property.html?id=${p.id}" aria-label="View details for ${p.name}">${photoHtml}</a>
+      <h3><a href="property.html?id=${p.id}" style="color:inherit;text-decoration:none">${p.name}</a></h3>
+      <div class="city">${p.city} · ${p.beds}bd/${p.baths}ba · ${p.sqft} sqft</div>
+      <div class="price">${fmt(current)}<span style="font-size:12px;color:var(--muted)">/mo</span></div>
+      <div class="meta">${history[history.length-1].available} units available</div>
+      <span class="badge ${up ? 'up' : 'down'}">${up ? '+' : ''}${pct}% past year</span>
+      <div class="chart-wrap"><canvas id="chart-${p.id}" role="img" aria-label="12 month price history for ${p.name}"></canvas></div>
+      ${p.transit ? `<div class="transit">🚌 ${p.transit}</div>` : ''}
+    `;
+    grid.appendChild(card);
+
+    const ctx = card.querySelector(`#chart-${p.id}`);
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: history.map(h => h.date),
+        datasets: [{
+          data: history.map(h => h.price),
+          borderColor: '#d9a441',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: false
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { x: { display: false }, y: { display: false } }
+      }
+    });
+  });
+  initReveal();
+}
+
+async function loadRecommendations(){
+  const recs = await getJSON('/api/recommend');
+  recList.innerHTML = '';
+  recs.forEach(r => {
+    const row = document.createElement('div');
+    row.className = 'rec-row reveal';
+    row.innerHTML = `
+      <div class="rec-rank">${r.rank}</div>
+      <div class="rec-body">
+        <h4>${r.name}</h4>
+        <p>${r.city} · ${fmt(r.current_price)}/mo · $${r.price_per_sqft.toFixed(2)}/sqft · 30d forecast ${r.forecast_pct_30d >= 0 ? '+' : ''}${r.forecast_pct_30d}%</p>
+      </div>
+      <div class="rec-score">
+        <div class="val">${r.score}</div>
+        <div class="lbl">score</div>
+      </div>
+    `;
+    recList.appendChild(row);
+  });
+  initReveal();
+}
+
+async function init(){
+  try {
+    await loadProperties();
+    await loadRecommendations();
+  } catch(e) {
+    grid.innerHTML = `<p style="color:var(--coral)">Error loading data: ${e.message} — is the backend running?</p>`;
+  }
+}
+init();
+</script>
+
+</body>
+</html>

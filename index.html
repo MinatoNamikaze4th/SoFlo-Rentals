@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SoFlo Rentals — South Florida Rental Intelligence</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-left">
+    <a href="index.html" class="logo">SoFlo <span>Rentals</span></a>
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="properties.html">Properties</a>
+      <a href="chat.html">Chat</a>
+    </nav>
+  </div>
+  <div class="nav-right">
+    <div id="status">connecting to backend…</div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-kicker">Delray Beach &amp; nearby South Florida</div>
+  <h1>Know the market before you <span>sign the lease</span></h1>
+  <p>Live price history, a 30-day forecast, and a scored recommendation for every tracked property — plus an AI assistant that already knows the data.</p>
+  <div class="hero-actions">
+    <a href="properties.html" class="btn btn-primary">Browse properties</a>
+    <a href="chat.html" class="btn btn-ghost">Ask the AI →</a>
+  </div>
+
+  <div class="stat-grid">
+    <div class="stat reveal"><div class="num" id="stat-count">0</div><div class="lbl">Properties tracked</div></div>
+    <div class="stat reveal"><div class="num" id="stat-avg">$0</div><div class="lbl">Average rent / mo</div></div>
+    <div class="stat reveal"><div class="num" id="stat-cities">0</div><div class="lbl">Cities covered</div></div>
+    <div class="stat reveal"><div class="num" id="stat-forecast">0%</div><div class="lbl">Best 30-day forecast</div></div>
+  </div>
+</section>
+
+<main>
+  <section id="top-pick">
+    <h2>Today's top pick</h2>
+    <p class="section-sub">Ranked by price-per-sqft, forecast direction, and availability.</p>
+    <div class="top-pick reveal" id="top-pick-card">Loading…</div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <p class="section-sub">The same pipeline behind every card on the Properties page.</p>
+    <div class="steps">
+      <div class="step reveal">
+        <div class="n">01</div>
+        <h3>Track</h3>
+        <p>A daily 9:00 AM job refreshes price and availability for every property in the catalog.</p>
+      </div>
+      <div class="step reveal">
+        <div class="n">02</div>
+        <h3>Predict</h3>
+        <p>A trailing 90-day trend is projected forward 30 days for each listing.</p>
+      </div>
+      <div class="step reveal">
+        <div class="n">03</div>
+        <h3>Recommend</h3>
+        <p>Price-per-sqft, forecast direction, and availability combine into a single ranked score.</p>
+      </div>
+      <div class="step reveal">
+        <div class="n">04</div>
+        <h3>Ask</h3>
+        <p>The chat assistant is fed the live recommendation table, so it answers with current numbers.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>SoFlo Rentals — data refreshes daily at 9:00 AM. Recommendations are model-generated, not financial advice.</footer>
+
+<a href="chat.html" class="fab" title="Ask the AI">💬</a>
+<button id="to-top" class="to-top" title="Back to top">↑</button>
+
+<script src="assets/app.js"></script>
+<script>
+async function loadHome() {
+  try {
+    const recs = await getJSON('/api/recommend');
+    const properties = recs.length;
+    const avg = recs.reduce((s, r) => s + r.current_price, 0) / properties;
+    const cities = new Set(recs.map(r => r.city)).size;
+    const bestForecast = Math.min(...recs.map(r => r.forecast_pct_30d));
+
+    animateCount(document.getElementById('stat-count'), properties, { duration: 800 });
+    animateCount(document.getElementById('stat-avg'), avg, { prefix: '$', duration: 900 });
+    animateCount(document.getElementById('stat-cities'), cities, { duration: 700 });
+    animateCount(document.getElementById('stat-forecast'), bestForecast, { decimals: 1, suffix: '%', duration: 900 });
+
+    const top = recs[0];
+    document.getElementById('top-pick-card').innerHTML = `
+      <div>
+        <span class="badge-rank">#1 ranked</span>
+        <h3>${top.name}</h3>
+        <p>${top.city} · ${fmt(top.current_price)}/mo · $${top.price_per_sqft.toFixed(2)}/sqft · 30d forecast ${top.forecast_pct_30d >= 0 ? '+' : ''}${top.forecast_pct_30d}%</p>
+      </div>
+      <div class="score">
+        <div class="val">${top.score}</div>
+        <div class="lbl">score</div>
+      </div>
+    `;
+  } catch (e) {
+    document.getElementById('top-pick-card').textContent = 'Could not load recommendations — is the backend running?';
+  }
+}
+loadHome();
+</script>
+
+</body>
+</html>
